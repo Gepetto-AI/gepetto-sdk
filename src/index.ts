@@ -52,7 +52,7 @@ export type FinishId = OrString<KnownFinishId>;
 // --- Jobs ----------------------------------------------------------------------------------------------------------
 
 export type Tool = 'declutter' | 'furnish' | 'sunshine' | 'creative-redesign' | 'surfaces' | 'enhance' | 'upscale' | 'camera-move' | 'transition';
-export type JobStatus = 'pending' | 'processing' | 'success' | 'error';
+export type JobStatus = 'pending' | 'processing' | 'success' | 'error' | 'deleted';
 
 /** A render, as the API returns it (synchronous answer, `GET /job/{id}`, webhook body). */
 export interface Job {
@@ -72,6 +72,8 @@ export interface Job {
   test: boolean;
   createdAt: string | null;
   finishedAt: string | null;
+  /** When the job was deleted with `deleteJob`. */
+  deletedAt?: string | null;
 }
 
 /** A finished render: `output` is the URL of the image. */
@@ -326,7 +328,7 @@ export type ErrorCode = OrString<
   | 'unsupported_image' | 'image_too_large' | 'mask_size_mismatch' | 'empty_mask' | 'unknown_room'
   | 'mode_not_available' | 'unknown_style' | 'unknown_furniture' | 'unknown_sky' | 'unknown_wall_type'
   | 'unknown_floor_type' | 'unknown_finish' | 'missing_api_key' | 'invalid_api_key' | 'api_key_inactive'
-  | 'test_limit_reached' | 'live_key_required' | 'unknown_camera' | 'unknown_transition' | 'images_mismatch' | 'api_v2_subscription_required' | 'job_not_found' | 'not_found' | 'account_not_found'
+  | 'test_limit_reached' | 'job_running' | 'live_key_required' | 'unknown_camera' | 'unknown_transition' | 'images_mismatch' | 'api_v2_subscription_required' | 'job_not_found' | 'not_found' | 'account_not_found'
   | 'already_subscribed' | 'api_v1_subscription_active' | 'rate_limited' | 'internal_error' | 'render_failed'
   | 'render_timeout' | 'connection_error' | 'timeout' | 'aborted' | 'invalid_response' | 'invalid_signature'
 >;
@@ -516,6 +518,14 @@ export class Gepetto {
     return this.#finished(job);
   }
 
+  /**
+   * Deletes the images of a finished job (photo, mask, result, and the photo of an upload it came from) and what was
+   * sent with it. The job stays, in status `deleted`, with its tool, price and dates. A running job: `job_running`.
+   */
+  async deleteJob(id: string): Promise<Job> {
+    return this.#json(await this.#send('DELETE', `/job/${encodeURIComponent(id)}`, {}));
+  }
+
   /** The latest jobs of the key's type (test or live), newest first. `status: 'error'` for the failures. */
   async listJobs(params: { status?: JobStatus; limit?: number } = {}): Promise<Job[]> {
     const query = new URLSearchParams();
@@ -640,13 +650,13 @@ export class Gepetto {
 
   /** One request, retried on a network error, a 429 or a 5xx other than a failed render (502). */
   async #send(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     path: string,
     init: { body?: unknown; idempotencyKey?: string; signal?: AbortSignal; deadline?: number; retryConnection?: boolean },
   ): Promise<Sent> {
     const deadline = init.deadline ?? Date.now() + this.timeout;
-    // GET is safe to repeat; a POST only with an idempotency key
-    const retryable = method === 'GET' || !!init.idempotencyKey;
+    // GET and DELETE are safe to repeat; a POST only with an idempotency key
+    const retryable = method === 'GET' || method === 'DELETE' || !!init.idempotencyKey;
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.#apiKey}`,
       Accept: 'application/json',

@@ -166,6 +166,7 @@ Test and live keys have different webhook secrets. `npx @gepetto/cli webhook tes
 
 ```ts
 await gepetto.getJob(id);                   // a job as it is now
+await gepetto.deleteJob(id);                // deletes its images and what was sent with it; the job stays, in status 'deleted'
 await gepetto.waitForJob(id);               // until it is finished (throws if the render failed)
 await gepetto.listJobs({ status: 'error' }); // the latest failures, with their reason
 await gepetto.account();                     // key type, test renders left, webhook secret
